@@ -240,6 +240,7 @@ try {
   var css = document.createElement('link');
   css.rel = 'stylesheet';
   css.href = base + '/_shell/rail.css';
+  css.id = 'in-shell-rail-css';
   document.head.appendChild(css);
 })();
 </script>

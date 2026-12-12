@@ -182,10 +182,10 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   .pie-body { display:flex; flex-wrap:wrap; gap:1rem 1.25rem; align-items:center; }
   .pie-body svg { flex-shrink:0; width:224px; height:224px; max-width:100%; }
   .pie-legend { list-style:none; margin:0; padding:0; font-size:.86rem; color:var(--muted); min-width:0; flex:1 1 160px; }
-  .pie-legend li { display:flex; align-items:center; gap:.45rem; margin:.28rem 0; min-width:0; }
+  .pie-legend li { display:flex; align-items:center; gap:.4rem; margin:.28rem 0; min-width:0; width:max-content; max-width:100%; }
   .pie-legend .swatch { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
-  .pie-legend .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
-  .pie-legend .pct { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); flex-shrink:0; }
+  .pie-legend .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); min-width:0; max-width:12rem; }
+  .pie-legend .pct { margin-left:.15rem; font-variant-numeric:tabular-nums; color:var(--muted); flex-shrink:0; }
   .pie-empty { color:var(--muted); font-size:.85rem; padding:.5rem 0; }
   .table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:1rem; }
   table { width:100%; min-width:520px; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }

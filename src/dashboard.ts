@@ -7,13 +7,14 @@ export interface InboxStats {
 	display_name: string | null;
 	inbound: number;
 	outbound: number;
+	errors: number;
 	last_message_at: string | null;
 }
 
 export interface StatsJson {
 	domains: string[];
 	inboxes: InboxStats[];
-	totals: { inboxes: number; inbound: number; outbound: number };
+	totals: { inboxes: number; inbound: number; outbound: number; errors: number };
 }
 
 export interface DailyBucket {
@@ -31,7 +32,15 @@ export async function inboxStats(db: D1Database, config: Config): Promise<StatsJ
 				i.display_name,
 				COALESCE(SUM(CASE WHEN m.direction = 'inbound' THEN 1 ELSE 0 END), 0) AS inbound,
 				COALESCE(SUM(CASE WHEN m.direction = 'outbound' THEN 1 ELSE 0 END), 0) AS outbound,
-				MAX(m.received_at) AS last_message_at
+				MAX(m.received_at) AS last_message_at,
+				COALESCE((
+					SELECT COUNT(*)
+					FROM webhook_deliveries wd
+					JOIN webhooks w ON w.id = wd.webhook_id
+					LEFT JOIN messages msg ON msg.id = wd.message_id
+					WHERE wd.status = 'failed'
+						AND COALESCE(w.inbox_id, msg.inbox_id) = i.id
+				), 0) AS errors
 			FROM inboxes i
 			LEFT JOIN messages m ON m.inbox_id = i.id
 			GROUP BY i.id
@@ -43,6 +52,7 @@ export async function inboxStats(db: D1Database, config: Config): Promise<StatsJ
 			display_name: string | null;
 			inbound: number;
 			outbound: number;
+			errors: number;
 			last_message_at: number | null;
 		}>();
 
@@ -52,6 +62,7 @@ export async function inboxStats(db: D1Database, config: Config): Promise<StatsJ
 		display_name: r.display_name,
 		inbound: Number(r.inbound) || 0,
 		outbound: Number(r.outbound) || 0,
+		errors: Number(r.errors) || 0,
 		last_message_at: r.last_message_at == null ? null : new Date(r.last_message_at).toISOString(),
 	}));
 	return {
@@ -61,6 +72,7 @@ export async function inboxStats(db: D1Database, config: Config): Promise<StatsJ
 			inboxes: inboxes.length,
 			inbound: inboxes.reduce((n, i) => n + i.inbound, 0),
 			outbound: inboxes.reduce((n, i) => n + i.outbound, 0),
+			errors: inboxes.reduce((n, i) => n + i.errors, 0),
 		},
 	};
 }
@@ -164,6 +176,17 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   .stat span { color:var(--muted); font-size:.8rem; display:flex; align-items:center; gap:.4rem; }
   .dot { width:8px; height:8px; border-radius:2px; }
   .chart { border:1px solid var(--line); border-radius:10px; background: var(--panel); padding:1rem 1rem .4rem; margin-bottom:1rem; }
+  .pies { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:1rem; margin-bottom:1.25rem; }
+  .pie-card { border:1px solid var(--line); border-radius:10px; background: var(--panel); padding:1rem; }
+  .pie-card h2 { margin:0 0 .75rem; font-size:.85rem; font-weight:600; color:var(--muted); letter-spacing:.03em; text-transform:uppercase; }
+  .pie-body { display:flex; gap:.85rem; align-items:center; }
+  .pie-body svg { flex-shrink:0; }
+  .pie-legend { list-style:none; margin:0; padding:0; font-size:.78rem; color:var(--muted); min-width:0; flex:1; }
+  .pie-legend li { display:flex; align-items:center; gap:.4rem; margin:.22rem 0; min-width:0; }
+  .pie-legend .swatch { width:8px; height:8px; border-radius:2px; flex-shrink:0; }
+  .pie-legend .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+  .pie-legend .pct { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); flex-shrink:0; }
+  .pie-empty { color:var(--muted); font-size:.85rem; padding:.5rem 0; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:.7rem .9rem; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-size:.72rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
@@ -276,27 +299,17 @@ try {
     <section class="page on" id="page-overview">
       <div class="stats" id="ov-stats"></div>
       <div class="chart" id="ov-chart"></div>
-      <h1>By address</h1>
-      <table>
-        <thead><tr>
-          <th class="sortable" data-sort="address" aria-sort="ascending">Email</th>
-          <th class="sortable num" data-sort="inbound">In</th>
-          <th class="sortable num" data-sort="outbound">Out</th>
-          <th class="sortable" data-sort="grain">Grain</th>
-          <th class="sortable" data-sort="last">Last message</th>
-          <th class="act"></th>
-        </tr></thead>
-        <tbody id="tb-overview"></tbody>
-      </table>
+      <h1>Top 10 agents</h1>
+      <div class="pies" id="ov-pies"></div>
     </section>
     <section class="page" id="page-inboxes">
       <table>
         <thead><tr>
-          <th class="sortable" data-sort="address">Email</th>
-          <th class="sortable num" data-sort="inbound">In</th>
-          <th class="sortable num" data-sort="outbound">Out</th>
-          <th class="sortable" data-sort="grain">Grain</th>
-          <th class="sortable" data-sort="last">Last message</th>
+          <th class="sortable" data-sort-group="inbox" data-sort="address">Email</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="inbound">In</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="outbound">Out</th>
+          <th class="sortable" data-sort-group="inbox" data-sort="grain">Grain</th>
+          <th class="sortable" data-sort-group="inbox" data-sort="last">Last message</th>
           <th class="act"></th>
         </tr></thead>
         <tbody id="tb-inboxes"></tbody>
@@ -305,8 +318,34 @@ try {
     <section class="page" id="page-metrics">
       <div class="stats" id="mx-stats"></div>
       <div class="chart" id="mx-chart"></div>
+      <h1>Share by agent</h1>
+      <div class="pies" id="mx-pies"></div>
+      <h1>By address</h1>
+      <table>
+        <thead><tr>
+          <th class="sortable" data-sort-group="inbox" data-sort="address" aria-sort="ascending">Email</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="inbound">In</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="inPct">In %</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="outbound">Out</th>
+          <th class="sortable num" data-sort-group="inbox" data-sort="outPct">Out %</th>
+          <th class="sortable" data-sort-group="inbox" data-sort="grain">Grain</th>
+          <th class="sortable" data-sort-group="inbox" data-sort="last">Last message</th>
+          <th class="act"></th>
+        </tr></thead>
+        <tbody id="tb-metrics"></tbody>
+      </table>
     </section>
-    <section class="page" id="page-domains"><table><thead><tr><th>Domain</th><th>Grain</th><th>Status</th><th>Inboxes</th></tr></thead><tbody id="tb-domains"></tbody></table></section>
+    <section class="page" id="page-domains">
+      <table>
+        <thead><tr>
+          <th class="sortable" data-sort-group="domain" data-sort="domain" aria-sort="ascending">Domain</th>
+          <th class="sortable" data-sort-group="domain" data-sort="grain">Grain</th>
+          <th class="sortable" data-sort-group="domain" data-sort="status">Status</th>
+          <th class="sortable num" data-sort-group="domain" data-sort="n">Inboxes</th>
+        </tr></thead>
+        <tbody id="tb-domains"></tbody>
+      </table>
+    </section>
     <section class="page" id="page-keys">
       <h1>Keys</h1>
       <p class="crumb" style="margin-top:0">One Bearer token per Worker. Stored in this browser (localStorage) so new tabs keep them. Import never uploads keys.</p>
@@ -345,9 +384,11 @@ const err = document.getElementById('err');
 const EYE_SVG = ` +
 	JSON.stringify(ICON.eye) +
 	`;
-let STATE = { stats: [], buckets: [] };
+let STATE = { stats: [], buckets: [], domains: [] };
 let SORT = { key: 'address', dir: 1 };
+let SORT_DOMAIN = { key: 'domain', dir: 1 };
 let PENDING_IMPORT = null;
+const PIE_COLORS = ['#3b82f6','#4ade80','#f59e0b','#f87171','#22d3ee','#a3e635','#fb7185','#38bdf8','#fbbf24','#94a3b8','#64748b'];
 (function bootHome() {
   const home = window.__IN_HOME__ || '/';
   const base = window.__IN_SHELL_BASE__ || '';
@@ -547,10 +588,96 @@ function drawChart(el, buckets, title) {
 function statBox(n, label, color) {
   return '<div class="stat"><span><i class="dot" style="background:' + color + '"></i>' + label + '</span><b>' + n + '</b></div>';
 }
+function fmtPct(n) {
+  if (!Number.isFinite(n) || n <= 0) return '0%';
+  if (n >= 10) return Math.round(n) + '%';
+  return (Math.round(n * 10) / 10) + '%';
+}
+function agentRows() {
+  const map = new Map();
+  for (const s of STATE.stats) {
+    const cur = map.get(s.grain) || { name: s.grain, inbound: 0, outbound: 0, errors: 0 };
+    for (const i of s.data.inboxes || []) {
+      cur.inbound += i.inbound || 0;
+      cur.outbound += i.outbound || 0;
+      cur.errors += i.errors || 0;
+    }
+    map.set(s.grain, cur);
+  }
+  return [...map.values()];
+}
+function topSlices(rows, key, limit) {
+  const sorted = [...rows].sort((a, b) => (b[key] - a[key]));
+  const positive = sorted.filter((r) => (r[key] || 0) > 0);
+  const top = positive.slice(0, limit);
+  const total = sorted.reduce((n, r) => n + (r[key] || 0), 0);
+  const topSum = top.reduce((n, r) => n + (r[key] || 0), 0);
+  const slices = top.map((r) => ({ label: r.name, value: r[key] || 0 }));
+  const other = total - topSum;
+  if (other > 0) slices.push({ label: 'Other', value: other });
+  return { slices: slices, total: total };
+}
+function drawPie(container, title, slices, total) {
+  const card = document.createElement('div');
+  card.className = 'pie-card';
+  card.innerHTML = '<h2>' + escapeHtml(title) + '</h2>';
+  if (!total || !slices.length) {
+    card.innerHTML += '<div class="pie-empty">No data yet</div>';
+    container.appendChild(card);
+    return;
+  }
+  const size = 112, r = 44, cx = 56, cy = 56;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  let arcs = '';
+  slices.forEach((s, i) => {
+    const frac = s.value / total;
+    const len = Math.max(0.01, frac * c);
+    const color = PIE_COLORS[i % PIE_COLORS.length];
+    arcs += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r +
+      '" fill="none" stroke="' + color + '" stroke-width="18" stroke-dasharray="' +
+      len.toFixed(2) + ' ' + (c - len).toFixed(2) +
+      '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')"/>';
+    offset += len;
+  });
+  const body = document.createElement('div');
+  body.className = 'pie-body';
+  body.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" width="112" height="112" aria-hidden="true">' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#1c1c1c" stroke-width="18"/>' +
+    arcs + '</svg>';
+  const ul = document.createElement('ul');
+  ul.className = 'pie-legend';
+  slices.forEach((s, i) => {
+    const li = document.createElement('li');
+    const pct = (s.value / total) * 100;
+    li.innerHTML = '<span class="swatch" style="background:' + PIE_COLORS[i % PIE_COLORS.length] +
+      '"></span><span class="name" title="' + escapeHtml(s.label) + '">' + escapeHtml(s.label) +
+      '</span><span class="pct">' + fmtPct(pct) + '</span>';
+    ul.appendChild(li);
+  });
+  body.appendChild(ul);
+  card.appendChild(body);
+  container.appendChild(card);
+}
+function paintPies(el, includeErrors) {
+  el.innerHTML = '';
+  const agents = agentRows();
+  const recv = topSlices(agents, 'inbound', 10);
+  const sent = topSlices(agents, 'outbound', 10);
+  drawPie(el, 'Receiving', recv.slices, recv.total);
+  drawPie(el, 'Sending', sent.slices, sent.total);
+  if (includeErrors) {
+    const err = topSlices(agents, 'errors', 10);
+    drawPie(el, 'Errors', err.slices, err.total);
+  }
+}
 function inboxRows() {
+  let sent = 0, recv = 0;
   const rows = [];
   for (const s of STATE.stats) {
     for (const i of s.data.inboxes || []) {
+      sent += i.outbound || 0;
+      recv += i.inbound || 0;
       rows.push({
         url: s.url,
         grain: s.grain,
@@ -559,34 +686,47 @@ function inboxRows() {
         label: i.display_name ? i.display_name + ' · ' + i.address : i.address,
         inbound: i.inbound || 0,
         outbound: i.outbound || 0,
+        errors: i.errors || 0,
         last: i.last_message_at || ''
       });
     }
   }
+  for (const r of rows) {
+    r.inPct = recv ? (r.inbound / recv) * 100 : 0;
+    r.outPct = sent ? (r.outbound / sent) * 100 : 0;
+  }
   const key = SORT.key, dir = SORT.dir;
   rows.sort(function (a, b) {
-    if (key === 'inbound' || key === 'outbound') return (a[key] - b[key]) * dir;
+    if (key === 'inbound' || key === 'outbound' || key === 'inPct' || key === 'outPct' || key === 'errors') {
+      return ((a[key] || 0) - (b[key] || 0)) * dir;
+    }
     return String(a[key] || '').localeCompare(String(b[key] || ''), undefined, { sensitivity: 'base' }) * dir;
   });
-  return rows;
+  return { rows: rows, sent: sent, recv: recv };
 }
-function paintInboxTable(tbody) {
+function paintInboxTable(tbody, withPct) {
   tbody.innerHTML = '';
-  const rows = inboxRows();
+  const packed = inboxRows();
+  const rows = packed.rows;
+  const cols = withPct ? 8 : 6;
   if (!rows.length) {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td colspan="6" class="empty">No inboxes yet</td>';
+    tr.innerHTML = '<td colspan="' + cols + '" class="empty">No inboxes yet</td>';
     tbody.appendChild(tr);
     return;
   }
   for (const i of rows) {
     const last = i.last ? new Date(i.last).toISOString().replace('T',' ').slice(0,16)+'Z' : '—';
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td>' + escapeHtml(i.label) + '</td><td class="recv num">' + i.inbound +
-      '</td><td class="sent num">' + i.outbound + '</td><td>' + escapeHtml(i.grain) +
-      '</td><td>' + last + '</td><td class="act"><div class="kebab">' +
+    let html = '<td>' + escapeHtml(i.label) + '</td><td class="recv num">' + i.inbound + '</td>';
+    if (withPct) html += '<td class="recv num">' + fmtPct(i.inPct) + '</td>';
+    html += '<td class="sent num">' + i.outbound + '</td>';
+    if (withPct) html += '<td class="sent num">' + fmtPct(i.outPct) + '</td>';
+    html += '<td>' + escapeHtml(i.grain) + '</td><td>' + last +
+      '</td><td class="act"><div class="kebab">' +
       '<button type="button" aria-label="Actions" data-act="menu">⋮</button>' +
       '<div class="menu"><button type="button" data-act="edit">Edit label</button></div></div></td>';
+    tr.innerHTML = html;
     const kebab = tr.querySelector('.kebab');
     kebab.dataset.url = i.url;
     kebab.dataset.address = i.address;
@@ -596,55 +736,69 @@ function paintInboxTable(tbody) {
 }
 function markSortHeaders() {
   document.querySelectorAll('th.sortable').forEach(function (th) {
-    const on = th.getAttribute('data-sort') === SORT.key;
-    th.setAttribute('aria-sort', on ? (SORT.dir === 1 ? 'ascending' : 'descending') : 'none');
+    const group = th.getAttribute('data-sort-group') || 'inbox';
+    const state = group === 'domain' ? SORT_DOMAIN : SORT;
+    const on = th.getAttribute('data-sort') === state.key;
+    th.setAttribute('aria-sort', on ? (state.dir === 1 ? 'ascending' : 'descending') : 'none');
     let arrow = th.querySelector('.arrow');
     if (!arrow) {
       arrow = document.createElement('span');
       arrow.className = 'arrow';
       th.appendChild(arrow);
     }
-    arrow.textContent = on ? (SORT.dir === 1 ? '▲' : '▼') : '';
+    arrow.textContent = on ? (state.dir === 1 ? '▲' : '▼') : '';
   });
+}
+function paintDomains() {
+  const db = document.getElementById('tb-domains');
+  db.innerHTML = '';
+  const key = SORT_DOMAIN.key, dir = SORT_DOMAIN.dir;
+  const rows = [...STATE.domains].sort(function (a, b) {
+    if (key === 'n') return (a.n - b.n) * dir;
+    return String(a[key] || '').localeCompare(String(b[key] || ''), undefined, { sensitivity: 'base' }) * dir;
+  });
+  for (const d of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + escapeHtml(d.domain) + '</td><td>' + escapeHtml(d.grain) +
+      '</td><td><span class="pill"><i></i>' + escapeHtml(d.status) + '</span></td><td class="num">' + d.n + '</td>';
+    db.appendChild(tr);
+  }
 }
 function render() {
   const stats = STATE.stats;
   const buckets = STATE.buckets;
-  let sent = 0, recv = 0, n = 0;
+  let sent = 0, recv = 0, errs = 0, n = 0;
   const domainMap = new Map();
   for (const s of stats) {
     for (const d of s.data.domains || []) {
-      const cur = domainMap.get(d) || { domain: d, grain: s.grain, n: 0 };
+      const cur = domainMap.get(d) || { domain: d, grain: s.grain, status: 'Verified', n: 0 };
       domainMap.set(d, cur);
     }
     for (const i of s.data.inboxes || []) {
-      n++; sent += i.outbound; recv += i.inbound;
+      n++; sent += i.outbound || 0; recv += i.inbound || 0; errs += i.errors || 0;
       const dom = (i.address.split('@')[1] || '').toLowerCase();
       if (dom) {
-        const cur = domainMap.get(dom) || { domain: dom, grain: s.grain, n: 0 };
+        const cur = domainMap.get(dom) || { domain: dom, grain: s.grain, status: 'Verified', n: 0 };
         cur.n++; domainMap.set(dom, cur);
       }
     }
   }
-  paintInboxTable(document.getElementById('tb-overview'));
-  paintInboxTable(document.getElementById('tb-inboxes'));
+  STATE.domains = [...domainMap.values()];
+  paintInboxTable(document.getElementById('tb-inboxes'), false);
+  paintInboxTable(document.getElementById('tb-metrics'), true);
+  paintDomains();
   markSortHeaders();
   document.getElementById('ov-stats').innerHTML =
     statBox(sent, 'Messages sent', '#3b82f6') + statBox(recv, 'Messages received', '#4ade80') +
     statBox(n, 'Inboxes', '#a1a1aa') + statBox(stats.length, 'Workers', '#a1a1aa');
   document.getElementById('mx-stats').innerHTML =
-    statBox(sent, 'Sent', '#3b82f6') + statBox(recv, 'Received', '#4ade80');
+    statBox(sent, 'Sent', '#3b82f6') + statBox(recv, 'Received', '#4ade80') +
+    statBox(errs, 'Errors', '#f87171') + statBox(stats.length, 'Workers', '#a1a1aa');
   const last14 = buckets.slice(-14);
   drawChart(document.getElementById('ov-chart'), last14, 'Last 14 days');
   drawChart(document.getElementById('mx-chart'), buckets, 'Last 30 days');
-  const db = document.getElementById('tb-domains');
-  db.innerHTML = '';
-  for (const d of [...domainMap.values()].sort((a,b) => a.domain.localeCompare(b.domain))) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = '<td>' + escapeHtml(d.domain) + '</td><td>' + escapeHtml(d.grain) +
-      '</td><td><span class="pill"><i></i>Verified</span></td><td>' + d.n + '</td>';
-    db.appendChild(tr);
-  }
+  paintPies(document.getElementById('ov-pies'), true);
+  paintPies(document.getElementById('mx-pies'), true);
 }
 function showPage(id) {
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('on', p.id === 'page-' + id));
@@ -792,10 +946,12 @@ document.addEventListener('click', function (e) {
   const th = e.target.closest && e.target.closest('th.sortable');
   if (!th) return;
   const key = th.getAttribute('data-sort');
-  if (SORT.key === key) SORT.dir *= -1;
+  const group = th.getAttribute('data-sort-group') || 'inbox';
+  const state = group === 'domain' ? SORT_DOMAIN : SORT;
+  if (state.key === key) state.dir *= -1;
   else {
-    SORT.key = key;
-    SORT.dir = (key === 'inbound' || key === 'outbound' || key === 'last') ? -1 : 1;
+    state.key = key;
+    state.dir = (key === 'inbound' || key === 'outbound' || key === 'inPct' || key === 'outPct' || key === 'last' || key === 'n' || key === 'errors') ? -1 : 1;
   }
   render();
 });

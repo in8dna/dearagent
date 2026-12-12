@@ -187,7 +187,9 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   .pie-legend .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
   .pie-legend .pct { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); flex-shrink:0; }
   .pie-empty { color:var(--muted); font-size:.85rem; padding:.5rem 0; }
-  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; margin-bottom:1rem; }
+  table { width:100%; min-width:520px; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  #page-domains table { min-width:360px; }
   th, td { text-align:left; padding:.7rem .9rem; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-size:.72rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
   th.sortable { cursor:pointer; user-select:none; white-space:nowrap; }
@@ -303,7 +305,7 @@ try {
       <div class="pies" id="ov-pies"></div>
     </section>
     <section class="page" id="page-inboxes">
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr>
           <th class="sortable" data-sort-group="inbox" data-sort="address">Email</th>
           <th class="sortable num" data-sort-group="inbox" data-sort="inbound">In</th>
@@ -313,7 +315,7 @@ try {
           <th class="act"></th>
         </tr></thead>
         <tbody id="tb-inboxes"></tbody>
-      </table>
+      </table></div>
     </section>
     <section class="page" id="page-metrics">
       <div class="stats" id="mx-stats"></div>
@@ -321,7 +323,7 @@ try {
       <h1>Share by agent</h1>
       <div class="pies" id="mx-pies"></div>
       <h1>By address</h1>
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr>
           <th class="sortable" data-sort-group="inbox" data-sort="address" aria-sort="ascending">Email</th>
           <th class="sortable num" data-sort-group="inbox" data-sort="inbound">In</th>
@@ -333,10 +335,10 @@ try {
           <th class="act"></th>
         </tr></thead>
         <tbody id="tb-metrics"></tbody>
-      </table>
+      </table></div>
     </section>
     <section class="page" id="page-domains">
-      <table>
+      <div class="table-wrap"><table>
         <thead><tr>
           <th class="sortable" data-sort-group="domain" data-sort="domain" aria-sort="ascending">Domain</th>
           <th class="sortable" data-sort-group="domain" data-sort="grain">Grain</th>
@@ -344,7 +346,7 @@ try {
           <th class="sortable num" data-sort-group="domain" data-sort="n">Inboxes</th>
         </tr></thead>
         <tbody id="tb-domains"></tbody>
-      </table>
+      </table></div>
     </section>
     <section class="page" id="page-keys">
       <h1>Keys</h1>

@@ -184,6 +184,7 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   .pw-wrap input { width:100%; padding-right:2.2rem; }
   .pw-eye { position:absolute; right:.35rem; top:50%; transform:translateY(-50%); background:transparent; border:0; color:var(--muted); cursor:pointer; padding:.25rem; border-radius:6px; opacity:0; transition: opacity .12s ease; display:grid; place-items:center; }
   .pw-wrap:hover .pw-eye, .pw-wrap:focus-within .pw-eye, .pw-eye:focus { opacity:1; }
+  @media (hover: none) { .pw-eye { opacity:1; } }
   .pw-eye:hover { color:var(--text); background:var(--hover); }
   .actions { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.25rem 0; }
   .go { background:#f4f4f5; color:#111; border:0; border-radius:8px; padding:.55rem .9rem; font-weight:600; cursor:pointer; }
@@ -822,6 +823,22 @@ document.getElementById('edit-inbox-form').addEventListener('submit', async (e) 
   dlg.close();
   render();
 });
+function rewriteShellAssets() {
+  const base = window.__IN_SHELL_BASE__ || '';
+  if (!base) return;
+  document.querySelectorAll('#roomRail img[src^="/"], img.footer-in-icon[src^="/"]').forEach((img) => {
+    const src = img.getAttribute('src') || '';
+    if (src.startsWith('/') && !src.startsWith('//')) img.setAttribute('src', base + src);
+  });
+  document.querySelectorAll('link[href="/_shell/rail.css"]').forEach((link) => {
+    if (link.id === 'in-shell-rail-css-local') return;
+    link.remove();
+  });
+}
+rewriteShellAssets();
+const railWatch = new MutationObserver(rewriteShellAssets);
+railWatch.observe(document.documentElement, { childList: true, subtree: true });
+setTimeout(() => railWatch.disconnect(), 8000);
 drawGate();
 load();
 </script>

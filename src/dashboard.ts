@@ -554,22 +554,35 @@ function applyImport() {
   document.getElementById('import-preview').close();
   showErr('Boxes filled from folder. Review, then Save keys.');
 }
+function niceMax(raw) {
+  const n = Math.max(1, Number(raw) || 1);
+  if (n <= 4) return 4;
+  const exp = Math.pow(10, Math.floor(Math.log10(n)));
+  const m = n / exp;
+  const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10;
+  return nice * exp;
+}
 function drawChart(el, buckets, title) {
-  const w = 920, h = 220, padL = 36, padR = 12, padT = 12, padB = 28;
+  const w = 920, h = 220, padL = 48, padR = 12, padT = 12, padB = 28;
   const n = buckets.length || 1;
   const slot = (w - padL - padR) / n;
   const bar = Math.max(2, (slot - 3) / 2);
-  let max = 1;
-  for (const b of buckets) max = Math.max(max, b.inbound, b.outbound);
+  let rawMax = 1;
+  for (const b of buckets) rawMax = Math.max(rawMax, b.inbound, b.outbound);
+  const max = niceMax(rawMax);
+  const plot = h - padT - padB;
   let grid = '';
+  let yLabels = '';
   for (let g = 0; g <= 4; g++) {
-    const y = padT + ((h - padT - padB) * g) / 4;
+    const y = padT + (plot * g) / 4;
+    const val = Math.round((max * (4 - g)) / 4);
     grid += '<line x1="' + padL + '" x2="' + (w - padR) + '" y1="' + y + '" y2="' + y + '" stroke="#1c1c1c"/>';
+    yLabels += '<text x="' + (padL - 8) + '" y="' + (y + 4) +
+      '" text-anchor="end" fill="#9a9a9a" font-size="11">' + val + '</text>';
   }
   let bars = '';
   buckets.forEach((b, i) => {
     const x = padL + i * slot;
-    const plot = h - padT - padB;
     const inH = (b.inbound / max) * plot;
     const outH = (b.outbound / max) * plot;
     bars += '<rect x="' + x + '" y="' + (h - padB - outH) + '" width="' + bar + '" height="' + outH + '" fill="#3b82f6" rx="1"/>';
@@ -585,7 +598,7 @@ function drawChart(el, buckets, title) {
   }
   el.innerHTML = '<div style="color:#737373;font-size:.78rem;margin:0 0 .5rem">' + escapeHtml(title) +
     ' · <span style="color:#3b82f6">■ sent</span> · <span style="color:#4ade80">■ received</span></div>' +
-    '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="240">' + grid + bars + labels + '</svg>';
+    '<svg viewBox="0 0 ' + w + ' ' + h + '" width="100%" height="240">' + grid + yLabels + bars + labels + '</svg>';
 }
 function statBox(n, label, color) {
   return '<div class="stat"><span><i class="dot" style="background:' + color + '"></i>' + label + '</span><b>' + n + '</b></div>';

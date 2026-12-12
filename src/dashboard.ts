@@ -176,14 +176,14 @@ export const DASHBOARD_HTML = `<!DOCTYPE html>
   .stat span { color:var(--muted); font-size:.8rem; display:flex; align-items:center; gap:.4rem; }
   .dot { width:8px; height:8px; border-radius:2px; }
   .chart { border:1px solid var(--line); border-radius:10px; background: var(--panel); padding:1rem 1rem .4rem; margin-bottom:1rem; }
-  .pies { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:1rem; margin-bottom:1.25rem; }
-  .pie-card { border:1px solid var(--line); border-radius:10px; background: var(--panel); padding:1rem; }
-  .pie-card h2 { margin:0 0 .75rem; font-size:.85rem; font-weight:600; color:var(--muted); letter-spacing:.03em; text-transform:uppercase; }
-  .pie-body { display:flex; gap:.85rem; align-items:center; }
-  .pie-body svg { flex-shrink:0; }
-  .pie-legend { list-style:none; margin:0; padding:0; font-size:.78rem; color:var(--muted); min-width:0; flex:1; }
-  .pie-legend li { display:flex; align-items:center; gap:.4rem; margin:.22rem 0; min-width:0; }
-  .pie-legend .swatch { width:8px; height:8px; border-radius:2px; flex-shrink:0; }
+  .pies { display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:1.25rem; margin-bottom:1.25rem; }
+  .pie-card { border:1px solid var(--line); border-radius:10px; background: var(--panel); padding:1.1rem 1.15rem; }
+  .pie-card h2 { margin:0 0 .85rem; font-size:.85rem; font-weight:600; color:var(--muted); letter-spacing:.03em; text-transform:uppercase; }
+  .pie-body { display:flex; flex-wrap:wrap; gap:1rem 1.25rem; align-items:center; }
+  .pie-body svg { flex-shrink:0; width:224px; height:224px; max-width:100%; }
+  .pie-legend { list-style:none; margin:0; padding:0; font-size:.86rem; color:var(--muted); min-width:0; flex:1 1 160px; }
+  .pie-legend li { display:flex; align-items:center; gap:.45rem; margin:.28rem 0; min-width:0; }
+  .pie-legend .swatch { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
   .pie-legend .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
   .pie-legend .pct { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); flex-shrink:0; }
   .pie-empty { color:var(--muted); font-size:.85rem; padding:.5rem 0; }
@@ -617,6 +617,8 @@ function topSlices(rows, key, limit) {
   const slices = top.map((r) => ({ label: r.name, value: r[key] || 0 }));
   const other = total - topSum;
   if (other > 0) slices.push({ label: 'Other', value: other });
+  // Legend + arcs: highest % first; Other sits in true % order, not pinned last.
+  slices.sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   return { slices: slices, total: total };
 }
 function drawPie(container, title, slices, total) {
@@ -628,7 +630,7 @@ function drawPie(container, title, slices, total) {
     container.appendChild(card);
     return;
   }
-  const size = 112, r = 44, cx = 56, cy = 56;
+  const size = 224, r = 88, cx = 112, cy = 112, stroke = 36;
   const c = 2 * Math.PI * r;
   let offset = 0;
   let arcs = '';
@@ -637,15 +639,15 @@ function drawPie(container, title, slices, total) {
     const len = Math.max(0.01, frac * c);
     const color = PIE_COLORS[i % PIE_COLORS.length];
     arcs += '<circle cx="' + cx + '" cy="' + cy + '" r="' + r +
-      '" fill="none" stroke="' + color + '" stroke-width="18" stroke-dasharray="' +
+      '" fill="none" stroke="' + color + '" stroke-width="' + stroke + '" stroke-dasharray="' +
       len.toFixed(2) + ' ' + (c - len).toFixed(2) +
       '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')"/>';
     offset += len;
   });
   const body = document.createElement('div');
   body.className = 'pie-body';
-  body.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" width="112" height="112" aria-hidden="true">' +
-    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#1c1c1c" stroke-width="18"/>' +
+  body.innerHTML = '<svg viewBox="0 0 ' + size + ' ' + size + '" width="224" height="224" aria-hidden="true">' +
+    '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="#1c1c1c" stroke-width="' + stroke + '"/>' +
     arcs + '</svg>';
   const ul = document.createElement('ul');
   ul.className = 'pie-legend';

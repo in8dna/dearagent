@@ -12,7 +12,9 @@
 	"name": "dearagent",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-08-22",
-	"compatibility_flags": ["nodejs_compat"],
+	// streams_enable_constructors: MCP Streamable HTTP uses `new ReadableStream()`.
+	// Content-only Worker uploads can wipe flags/date — keep this explicit in the template.
+	"compatibility_flags": ["nodejs_compat", "streams_enable_constructors"],
 	"observability": {
 		"enabled": true,
 		"logs": { "enabled": true }
